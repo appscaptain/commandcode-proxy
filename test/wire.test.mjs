@@ -152,7 +152,7 @@ test('responses：input 为字符串时等价于单条 user 消息', async () =>
   } finally { await s.close(); }
 });
 
-test('responses：function_call_output 映射成 tool 消息', async () => {
+test('responses：function_call_output 映射成 user 消息里的 tool-result', async () => {
   const s = await setup();
   try {
     const { params } = await wireMessages(s.proxy, s.mock, '/v1/responses', {
@@ -162,7 +162,8 @@ test('responses：function_call_output 映射成 tool 消息', async () => {
         { type: 'function_call_output', call_id: 'c1', output: 'out' },
       ],
     });
-    assert.ok(params.messages.some(m => m.role === 'tool'), 'function_call_output 应产出 tool 消息');
+    assert.ok(params.messages.some(m => m.role === 'user' && m.content?.some?.(p => p.type === 'tool-result')),
+      'function_call_output must produce tool-result content in a user message');
   } finally { await s.close(); }
 });
 
@@ -216,7 +217,11 @@ test('tool-result 的 toolName 与 tool-call 一致（CLI 用同一张 map）', 
       ],
     });
     const call = params.messages.find(m => m.role === 'assistant').content.find(p => p.type === 'tool-call');
-    const res = params.messages.find(m => m.role === 'tool').content[0];
+    const resultMessage = params.messages.find(
+      m => m.role === 'user' && m.content?.some?.(p => p.type === 'tool-result'),
+    );
+    assert.ok(resultMessage, 'Command Code accepts tool-result content only in a user message');
+    const res = resultMessage.content[0];
     assert.equal(res.toolName, call.toolName,
       '调用名与结果名对不上会被上游判为无效的工具结果');
     assert.equal(res.toolName, 'tool_search');
@@ -237,7 +242,7 @@ test('普通工具名在 tools 声明与 messages 里都不动', async () => {
     });
     assert.equal(params.tools[0].name, 'get_weather');
     assert.equal(params.messages.find(m => m.role === 'assistant').content.find(p => p.type === 'tool-call').toolName, 'get_weather');
-    assert.equal(params.messages.find(m => m.role === 'tool').content[0].toolName, 'get_weather');
+    assert.equal(params.messages.find(m => m.role === 'user' && m.content?.some?.(p => p.type === 'tool-result')).content[0].toolName, 'get_weather');
   } finally { await s.close(); }
 });
 

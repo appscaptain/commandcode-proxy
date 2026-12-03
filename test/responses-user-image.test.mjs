@@ -67,7 +67,7 @@ test('responses：用户槽与工具槽的图共存（#54 的工具图通路不�
     ]);
     assert.equal(allImages(msgs).length, 2, '用户槽与工具槽的图各一张');
     assert.equal(imagesOf(msgs[0]).length, 1, '用户图留在原消息上');
-    const iTool = msgs.findIndex(m => m.role === 'tool');
+    const iTool = msgs.findIndex(m => Array.isArray(m.content) && m.content.some(c => c.type === 'tool-result'));
     assert.ok(!JSON.stringify(msgs[iTool]).includes('data:image'), '工具结果里不能残留 base64');
     assert.equal(imagesOf(msgs[iTool + 1]).length, 1, '工具图仍抬到 tool 之后的 user 消息');
   } finally { await s.close(); }

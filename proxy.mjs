@@ -737,9 +737,10 @@ function buildCcRequest(openaiReq) {
       return { role: 'assistant', content: parts };
     }
     if (msg.role === 'tool') {
-      // toolName 与上面 tool-call 里的一致（同一张 map），不重命名
+      // Command Code's provider schema accepts only user/assistant message roles.
+      // Tool results stay typed as tool-result content, but travel in a user message.
       return {
-        role: 'tool',
+        role: 'user',
         content: [{
           type: 'tool-result',
           toolCallId: msg.tool_call_id,

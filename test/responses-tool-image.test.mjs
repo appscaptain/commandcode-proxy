@@ -27,7 +27,7 @@ function toolOutputRequest(output, { stream = false } = {}) {
   };
 }
 const wire = (s) => s.mock.lastGenerate().body.params.messages;
-const toolMsg = (msgs) => msgs.find(m => m.role === 'tool');
+const toolMsg = (msgs) => msgs.find(m => Array.isArray(m.content) && m.content.some(c => c.type === 'tool-result'));
 const imageParts = (msgs) => msgs.flatMap(m =>
   Array.isArray(m.content) ? m.content.filter(c => c.type === 'image') : []);
 
@@ -54,7 +54,7 @@ test('带图的工具结果：图片挂在紧随其后的 user 消息上（对�
     await s.proxy.post('/v1/responses',
       toolOutputRequest([{ type: 'input_image', image_url: fakePng(1000) }]), AUTH);
     const msgs = wire(s);
-    const toolIdx = msgs.findIndex(m => m.role === 'tool');
+    const toolIdx = msgs.findIndex(m => Array.isArray(m.content) && m.content.some(c => c.type === 'tool-result'));
     const imgMsgIdx = msgs.findIndex(m => imageParts([m]).length > 0);
     assert.equal(msgs[imgMsgIdx].role, 'user', '图片必须挂在 user 消息上，不能塞进 tool-result');
     assert.equal(imgMsgIdx, toolIdx + 1, '顺序必须紧跟 tool 消息 —— CLI 就是这么排的');
@@ -67,8 +67,8 @@ test('纯文本工具输出行为不变（回归）', async () => {
     const text = 'Chunk ID: 1\nProcess exited with code 0\nOutput:\nhello';
     await s.proxy.post('/v1/responses', toolOutputRequest(text), AUTH);
     const msgs = wire(s);
-    assert.equal(msgs.map(m => m.role).join(','), 'user,assistant,tool',
-      '不能因为这次改动多插消息');
+    assert.equal(msgs.map(m => m.role).join(','), 'user,assistant,user',
+      'tool-result content must travel in a Command Code user message');
     assert.equal(toolMsg(msgs).content[0].output.value, text, '文本原样透传');
     assert.equal(imageParts(msgs).length, 0);
   } finally { await s.close(); }
