@@ -1515,18 +1515,6 @@ async function forwardToCC(body, apiKey, incomingHeaders = {}, signal, promptCac
     headers['x-cmd-zdr'] = '1';
   }
 
-  if (process.env.CC_DEBUG_WIRE_ROLES === '1') {
-    log('info', 'CC wire message shape', {
-      messages: (body.params?.messages || []).map((message, index) => ({
-        index,
-        role: message?.role,
-        contentTypes: Array.isArray(message?.content)
-          ? message.content.map(part => part?.type || typeof part)
-          : [typeof message?.content],
-      })),
-    });
-  }
-
   const response = await upstreamFetch(url, {
     method: 'POST',
     headers,
