@@ -1,0 +1,115 @@
+From 883775fb528e71ae2d28815cde5ea6d69760d8a4 Mon Sep 17 00:00:00 2001
+From: appscaptain <anders+github@appscaptain.com>
+Date: Thu, 3 Dec 2026 15:06:18 +0100
+Subject: [PATCH] Align tool-result wire role with Command Code 1.94.0
+
+---
+ proxy.mjs                          |  6 ++---
+ test/responses-tool-image.test.mjs |  4 ++--
+ test/wire.test.mjs                 | 35 +++++++++++++++++++++++++-----
+ 3 files changed, 34 insertions(+), 11 deletions(-)
+
+diff --git a/proxy.mjs b/proxy.mjs
+index 62ca197..e313ee4 100644
+--- a/proxy.mjs
++++ b/proxy.mjs
+@@ -737,10 +737,10 @@ function buildCcRequest(openaiReq) {
+       return { role: 'assistant', content: parts };
+     }
+     if (msg.role === 'tool') {
+-      // Command Code's provider schema accepts only user/assistant message roles.
+-      // Tool results stay typed as tool-result content, but travel in a user message.
++      // Command Code 1.94.0's toWireMessages emits tool results in a dedicated tool-role message.
++      // Keep the typed tool-result payload exactly aligned with that wire contract.
+       return {
+-        role: 'user',
++        role: 'tool',
+         content: [{
+           type: 'tool-result',
+           toolCallId: msg.tool_call_id,
+diff --git a/test/responses-tool-image.test.mjs b/test/responses-tool-image.test.mjs
+index 7e5c856..35a3e7d 100644
+--- a/test/responses-tool-image.test.mjs
++++ b/test/responses-tool-image.test.mjs
+@@ -67,8 +67,8 @@ test('纯文本工具输出行为不变（回归）', async () => {
+     const text = 'Chunk ID: 1\nProcess exited with code 0\nOutput:\nhello';
+     await s.proxy.post('/v1/responses', toolOutputRequest(text), AUTH);
+     const msgs = wire(s);
+-    assert.equal(msgs.map(m => m.role).join(','), 'user,assistant,user',
+-      'tool-result content must travel in a Command Code user message');
++    assert.equal(msgs.map(m => m.role).join(','), 'user,assistant,tool',
++      'tool-result content must travel in a Command Code tool message');
+     assert.equal(toolMsg(msgs).content[0].output.value, text, '文本原样透传');
+     assert.equal(imageParts(msgs).length, 0);
+   } finally { await s.close(); }
+diff --git a/test/wire.test.mjs b/test/wire.test.mjs
+index 367a0f4..8e3de1e 100644
+--- a/test/wire.test.mjs
++++ b/test/wire.test.mjs
+@@ -152,7 +152,7 @@ test('responses：input 为字符串时等价于单条 user 消息', async () =>
+   } finally { await s.close(); }
+ });
+ 
+-test('responses：function_call_output 映射成 user 消息里的 tool-result', async () => {
++test('responses：function_call_output 映射成 tool 消息里的 tool-result', async () => {
+   const s = await setup();
+   try {
+     const { params } = await wireMessages(s.proxy, s.mock, '/v1/responses', {
+@@ -162,8 +162,31 @@ test('responses：function_call_output 映射成 user 消息里的 tool-result',
+         { type: 'function_call_output', call_id: 'c1', output: 'out' },
+       ],
+     });
+-    assert.ok(params.messages.some(m => m.role === 'user' && m.content?.some?.(p => p.type === 'tool-result')),
+-      'function_call_output must produce tool-result content in a user message');
++    assert.ok(params.messages.some(m => m.role === 'tool' && m.content?.some?.(p => p.type === 'tool-result')),
++      'function_call_output must produce tool-result content in a tool message');
++  } finally { await s.close(); }
++});
++
++test('Command Code 1.94.0 wire contract: tool results use role=tool with typed text output', async () => {
++  const s = await setup();
++  try {
++    const { params } = await wireMessages(s.proxy, s.mock, '/v1/chat/completions', {
++      model: 'm', stream: true, messages: [
++        { role: 'user', content: 'q' },
++        { role: 'assistant', content: null,
++          tool_calls: [{ id: 'c194', type: 'function', function: { name: 'lookup', arguments: '{\"id\":1}' } }] },
++        { role: 'tool', tool_call_id: 'c194', content: 'live-result' },
++      ],
++    });
++    assert.deepEqual(params.messages.at(-1), {
++      role: 'tool',
++      content: [{
++        type: 'tool-result',
++        toolCallId: 'c194',
++        toolName: 'lookup',
++        output: { type: 'text', value: 'live-result' },
++      }],
++    });
+   } finally { await s.close(); }
+ });
+ 
+@@ -218,9 +241,9 @@ test('tool-result 的 toolName 与 tool-call 一致（CLI 用同一张 map）',
+     });
+     const call = params.messages.find(m => m.role === 'assistant').content.find(p => p.type === 'tool-call');
+     const resultMessage = params.messages.find(
+-      m => m.role === 'user' && m.content?.some?.(p => p.type === 'tool-result'),
++      m => m.role === 'tool' && m.content?.some?.(p => p.type === 'tool-result'),
+     );
+-    assert.ok(resultMessage, 'Command Code accepts tool-result content only in a user message');
++    assert.ok(resultMessage, 'Command Code 1.94.0 sends tool-result content in a tool message');
+     const res = resultMessage.content[0];
+     assert.equal(res.toolName, call.toolName,
+       '调用名与结果名对不上会被上游判为无效的工具结果');
+@@ -242,7 +265,7 @@ test('普通工具名在 tools 声明与 messages 里都不动', async () => {
+     });
+     assert.equal(params.tools[0].name, 'get_weather');
+     assert.equal(params.messages.find(m => m.role === 'assistant').content.find(p => p.type === 'tool-call').toolName, 'get_weather');
+-    assert.equal(params.messages.find(m => m.role === 'user' && m.content?.some?.(p => p.type === 'tool-result')).content[0].toolName, 'get_weather');
++    assert.equal(params.messages.find(m => m.role === 'tool' && m.content?.some?.(p => p.type === 'tool-result')).content[0].toolName, 'get_weather');
+   } finally { await s.close(); }
+ });
+ 
+-- 
+2.50.1 (Apple Git-155)
+
