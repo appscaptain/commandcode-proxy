@@ -67,8 +67,8 @@ test('纯文本工具输出行为不变（回归）', async () => {
     const text = 'Chunk ID: 1\nProcess exited with code 0\nOutput:\nhello';
     await s.proxy.post('/v1/responses', toolOutputRequest(text), AUTH);
     const msgs = wire(s);
-    assert.equal(msgs.map(m => m.role).join(','), 'user,assistant,user',
-      'tool-result content must travel in a Command Code user message');
+    assert.equal(msgs.map(m => m.role).join(','), 'user,assistant,tool',
+      'tool-result content must travel in a Command Code tool message');
     assert.equal(toolMsg(msgs).content[0].output.value, text, '文本原样透传');
     assert.equal(imageParts(msgs).length, 0);
   } finally { await s.close(); }

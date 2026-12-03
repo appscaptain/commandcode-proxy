@@ -152,7 +152,7 @@ test('responses：input 为字符串时等价于单条 user 消息', async () =>
   } finally { await s.close(); }
 });
 
-test('responses：function_call_output 映射成 user 消息里的 tool-result', async () => {
+test('responses：function_call_output 映射成 tool 消息里的 tool-result', async () => {
   const s = await setup();
   try {
     const { params } = await wireMessages(s.proxy, s.mock, '/v1/responses', {
@@ -162,8 +162,31 @@ test('responses：function_call_output 映射成 user 消息里的 tool-result',
         { type: 'function_call_output', call_id: 'c1', output: 'out' },
       ],
     });
-    assert.ok(params.messages.some(m => m.role === 'user' && m.content?.some?.(p => p.type === 'tool-result')),
-      'function_call_output must produce tool-result content in a user message');
+    assert.ok(params.messages.some(m => m.role === 'tool' && m.content?.some?.(p => p.type === 'tool-result')),
+      'function_call_output must produce tool-result content in a tool message');
+  } finally { await s.close(); }
+});
+
+test('Command Code 1.94.0 wire contract: tool results use role=tool with typed text output', async () => {
+  const s = await setup();
+  try {
+    const { params } = await wireMessages(s.proxy, s.mock, '/v1/chat/completions', {
+      model: 'm', stream: true, messages: [
+        { role: 'user', content: 'q' },
+        { role: 'assistant', content: null,
+          tool_calls: [{ id: 'c194', type: 'function', function: { name: 'lookup', arguments: '{\"id\":1}' } }] },
+        { role: 'tool', tool_call_id: 'c194', content: 'live-result' },
+      ],
+    });
+    assert.deepEqual(params.messages.at(-1), {
+      role: 'tool',
+      content: [{
+        type: 'tool-result',
+        toolCallId: 'c194',
+        toolName: 'lookup',
+        output: { type: 'text', value: 'live-result' },
+      }],
+    });
   } finally { await s.close(); }
 });
 
@@ -218,9 +241,9 @@ test('tool-result 的 toolName 与 tool-call 一致（CLI 用同一张 map）', 
     });
     const call = params.messages.find(m => m.role === 'assistant').content.find(p => p.type === 'tool-call');
     const resultMessage = params.messages.find(
-      m => m.role === 'user' && m.content?.some?.(p => p.type === 'tool-result'),
+      m => m.role === 'tool' && m.content?.some?.(p => p.type === 'tool-result'),
     );
-    assert.ok(resultMessage, 'Command Code accepts tool-result content only in a user message');
+    assert.ok(resultMessage, 'Command Code 1.94.0 sends tool-result content in a tool message');
     const res = resultMessage.content[0];
     assert.equal(res.toolName, call.toolName,
       '调用名与结果名对不上会被上游判为无效的工具结果');
@@ -242,7 +265,7 @@ test('普通工具名在 tools 声明与 messages 里都不动', async () => {
     });
     assert.equal(params.tools[0].name, 'get_weather');
     assert.equal(params.messages.find(m => m.role === 'assistant').content.find(p => p.type === 'tool-call').toolName, 'get_weather');
-    assert.equal(params.messages.find(m => m.role === 'user' && m.content?.some?.(p => p.type === 'tool-result')).content[0].toolName, 'get_weather');
+    assert.equal(params.messages.find(m => m.role === 'tool' && m.content?.some?.(p => p.type === 'tool-result')).content[0].toolName, 'get_weather');
   } finally { await s.close(); }
 });
 

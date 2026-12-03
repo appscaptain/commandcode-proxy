@@ -737,10 +737,10 @@ function buildCcRequest(openaiReq) {
       return { role: 'assistant', content: parts };
     }
     if (msg.role === 'tool') {
-      // Command Code's provider schema accepts only user/assistant message roles.
-      // Tool results stay typed as tool-result content, but travel in a user message.
+      // Command Code 1.94.0's toWireMessages emits tool results in a dedicated tool-role message.
+      // Keep the typed tool-result payload exactly aligned with that wire contract.
       return {
-        role: 'user',
+        role: 'tool',
         content: [{
           type: 'tool-result',
           toolCallId: msg.tool_call_id,
